@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>F1 Batiyady Edition - Red Bull Cadillac</title>
+<style>
+    body { margin: 0; overflow: hidden; font-family: 'Arial Black', sans-serif; background: #050505; }
+    canvas { display: block; filter: saturate(1.2) contrast(1.1); }
+
+    /* Menú de Inicio Estilo F1 */
+    #startMenu {
+        position: absolute; width: 100%; height: 100%;
+        background: linear-gradient(135deg, #001A30 0%, #000 100%);
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        z-index: 100; color: white; text-align: center;
+    }
+    
+    .f1-logo { font-size: 70px; font-weight: 900; font-style: italic; letter-spacing: -5px; margin: 0; }
+    .f1-logo span { color: #e10600; }
+    
+    /* Panel de Instrucciones */
+    .instructions {
+        background: rgba(255, 255, 255, 0.05);
+        padding: 20px 40px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        margin: 20px 0;
+        text-align: left;
+        font-family: 'Segoe UI', sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+    }
+    .key { background: #444; padding: 2px 8px; border-radius: 4px; color: #FFD700; font-family: 'Arial'; }
+
+    .start-btn {
+        padding: 18px 50px; background: #e10600; color: white; border: none;
+        font-weight: bold; font-size: 20px; cursor: pointer;
+        clip-path: polygon(10% 0%, 100% 0%, 90% 100%, 0% 100%); transition: 0.3s;
+    }
+    .start-btn:hover { background: #fff; color: #e10600; transform: scale(1.05); }
+
+    /* HUD y Pantallas */
+    #hud {
+        position: absolute; bottom: 40px; left: 40px; color: white;
+        background: rgba(0,0,0,0.9); padding: 20px; border-left: 8px solid #e10600;
+        display: none; border-radius: 4px;
+    }
+    #countdown {
+        position: absolute; width: 100%; text-align: center; top: 40%;
+        font-size: 150px; color: white; font-weight: 900; display: none; z-index: 50;
+        text-shadow: 0 0 50px #e10600;
+    }
+    #damage-bar { width: 100px; height: 10px; background: #333; margin-top: 5px; }
+    #damage-fill { width: 100%; height: 100%; background: #00ff00; }
+    #winScreen {
+        position: absolute; width: 100%; height: 100%;
+        background: radial-gradient(circle, #001A30 0%, #000 100%);
+        display: none; align-items: center; justify-content: center;
+        flex-direction: column; color: white; z-index: 200;
+    }
+</style>
+</head>
+<body>
+
+<div id="startMenu">
+    <div class="f1-logo">BATI<span>YADY</span> RACING</div>
+    <p style="color: #FFD700; letter-spacing: 3px;">MAX VERSTAPPEN #1 | CADILLAC RB20</p>
+    
+    <div class="instructions">
+        <b style="color: #e10600; font-size: 18px;">MANUAL DE PILOTO:</b><br>
+        🏎️ <span class="key">↑</span> Acelerar a fondo (Cuidado con la inercia).<br>
+        🏎️ <span class="key">↓</span> Frenado de emergencia / Reversa.<br>
+        🏎️ <span class="key">←</span> <span class="key">→</span> Dirección (A alta velocidad el giro es más pesado).<br>
+        🚀 <span class="key">Shift</span> Activar DRS / Turbo (Solo si no hay mucho daño).<br>
+        ⚠️ <b style="color: #FFD700;">AVISO:</b> Los choques dañan el motor y reducen tu velocidad máxima.
+    </div>
+
+    <button class="start-btn" onclick="startSequence()">SOLTAR EMBRAGUE</button>
+</div>
+
+<div id="countdown">3</div>
+
+<div id="hud">
+    <div style="display: flex; align-items: center;">
+        <span id="gearNum" style="font-size: 48px; color: #FFD700; margin-right: 10px;">1</span>
+        <div>
+            <div id="speedTxt" style="font-size: 30px; line-height: 1;">0</div>
+            <div style="font-size: 12px; color: #aaa;">KM/H</div>
+        </div>
+    </div>
+    <div style="font-size: 10px; margin-top: 5px;">INTEGRIDAD DEL MOTOR</div>
+    <div id="damage-bar"><div id="damage-fill"></div></div>
+    <div id="distTxt" style="margin-top:10px; font-size: 14px; color: #FFD700;">META: 5000m</div>
+</div>
+
+<div id="winScreen">
+    <h1 style="font-size: 50px;">🏆 ¡VICTORIA MAGISTRAL! 🏆</h1>
+    <p style="font-size: 20px;">Batiyady, has conquistado el asfalto.</p>
+    <button class="start-btn" onclick="location.reload()">VOLVER A LA PARRILLA</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let keys = {};
+let gameStarted = false;
+let raceFinished = false;
+let roadOffset = 0;
+let distanceTraveled = 0;
+let damage = 100;
+let shake = 0;
+const totalDistance = 18000;
+
+let player = {
+    x: canvas.width / 2 - 35,
+    y: canvas.height - 180,
+    width: 70, height: 120,
+    speed: 0,
+    maxSpeed: 34,
+    accel: 0.18
+};
+
+let enemies = [];
+function createEnemies() {
+    enemies = [];
+    for (let i = 0; i < 6; i++) {
+        enemies.push({
+            x: (canvas.width / 2 - 180) + Math.random() * 360,
+            y: - (i * 600) - 600,
+            speed: 10 + Math.random() * 7,
+            color: `hsl(${Math.random() * 360}, 50%, 40%)`
+        });
+    }
+}
+
+document.addEventListener("keydown", e => keys[e.key] = true);
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+function drawRoad() {
+    ctx.save();
+    if (player.speed > 25) {
+        ctx.translate(Math.random()*shake - shake/2, Math.random()*shake - shake/2);
+    }
+    ctx.fillStyle = "#0a2b0a"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#1a1a1a"; ctx.fillRect(canvas.width / 2 - 280, 0, 560, canvas.height);
+
+    let pHeight = 80;
+    for (let i = -1; i < canvas.height / pHeight + 1; i++) {
+        let y = (i * pHeight) + (roadOffset % pHeight);
+        ctx.fillStyle = (Math.floor((roadOffset + i * pHeight) / pHeight) % 2 == 0) ? "#fff" : "#e10600";
+        ctx.fillRect(canvas.width / 2 - 300, y, 20, pHeight);
+        ctx.fillRect(canvas.width / 2 + 280, y, 20, pHeight);
+    }
+    ctx.restore();
+}
+
+function drawF1(x, y, color, isPlayer = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "#111";
+    ctx.fillRect(-10, 15, 20, 30); ctx.fillRect(60, 15, 20, 30);
+    ctx.fillRect(-12, 80, 24, 38); ctx.fillRect(58, 80, 24, 38);
+    ctx.fillStyle = color;
+    ctx.fillRect(22, 0, 26, 45); ctx.fillRect(10, 45, 50, 60);
+    ctx.fillStyle = isPlayer ? "#e10600" : "#333";
+    ctx.fillRect(-5, 0, 80, 10); ctx.fillRect(-10, 105, 90, 15);
+    ctx.fillStyle = isPlayer ? "#FFD700" : "#fff";
+    ctx.beginPath(); ctx.arc(35, 55, 9, 0, 7); ctx.fill();
+    ctx.restore();
+}
+
+function update() {
+    if (!gameStarted || raceFinished) return;
+
+    let currentMax = player.maxSpeed * (damage / 100);
+    if (keys["ArrowUp"]) player.speed += player.accel;
+    else if (keys["ArrowDown"]) player.speed -= 0.6;
+    else player.speed *= 0.985;
+
+    if (keys["Shift"] && damage > 30) player.speed += 0.2;
+    player.speed = Math.max(0, Math.min(player.speed, currentMax));
+
+    let turnRate = 9 - (player.speed / 5);
+    if (player.speed > 1) {
+        if (keys["ArrowLeft"] && player.x > canvas.width / 2 - 250) player.x -= turnRate;
+        if (keys["ArrowRight"] && player.x < canvas.width / 2 + 180) player.x += turnRate;
+    }
+
+    roadOffset += player.speed * 6;
+    distanceTraveled += player.speed;
+    shake = player.speed / 4;
+
+    document.getElementById("speedTxt").textContent = Math.floor(player.speed * 11);
+    document.getElementById("gearNum").textContent = Math.max(1, Math.ceil(player.speed / 4.5));
+    document.getElementById("damage-fill").style.width = damage + "%";
+    document.getElementById("damage-fill").style.background = damage > 40 ? "#00ff00" : "#ff0000";
+    document.getElementById("distTxt").textContent = `META: ${Math.max(0, Math.floor(totalDistance - distanceTraveled))}m`;
+
+    enemies.forEach(en => {
+        en.y += (player.speed - en.speed) * 2.5;
+        if (Math.abs(en.y - player.y) < 350 && en.y < player.y) {
+            if (player.x < en.x) en.x -= 1.3; else en.x += 1.3;
+        }
+        if (en.y > canvas.height + 200) {
+            en.y = -800;
+            en.x = (canvas.width / 2 - 180) + Math.random() * 360;
+            en.speed = 10 + Math.random() * 8;
+        }
+        if (Math.abs(player.x - en.x) < 55 && Math.abs(player.y - en.y) < 100) {
+            damage -= 15;
+            player.speed *= 0.4;
+            en.y -= 150;
+            if (damage < 0) damage = 0;
+        }
+    });
+
+    if (distanceTraveled >= totalDistance) {
+        raceFinished = true;
+        document.getElementById("winScreen").style.display = "flex";
+    }
+}
+
+function startSequence() {
+    document.getElementById("startMenu").style.display = "none";
+    document.getElementById("hud").style.display = "block";
+    let count = 3;
+    const el = document.getElementById("countdown");
+    el.style.display = "block";
+    const timer = setInterval(() => {
+        count--;
+        if (count > 0) el.textContent = count;
+        else if (count === 0) {
+            el.textContent = "¡FUERA!";
+            el.style.color = "#00ff00";
+        } else {
+            clearInterval(timer);
+            el.style.display = "none";
+            gameStarted = true;
+            createEnemies();
+        }
+    }, 1000);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawRoad();
+    enemies.forEach(en => drawF1(en.x, en.y, en.color));
+    drawF1(player.x, player.y, "#001A30", true);
+}
+
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
